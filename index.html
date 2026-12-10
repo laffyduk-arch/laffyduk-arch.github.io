@@ -7,9 +7,26 @@
     <meta name="theme-color" content="#ffffff" />
     <!-- Unlisted (issue #6 track 146, ruling EV-2): search engines are asked to leave it out. -->
     <meta name="robots" content="noindex, nofollow" />
+    <!-- Dark pages before anything is drawn (ruling DP-8, track T27): the
+         device's choice, read as studio/pages.ts reads it (PAGES_KEY only,
+         nothing written), puts the same "dark-pages" class on the page and
+         the dark pages' own background and words (DK's) on the first screen,
+         and the top bar's colour with them. -->
+    <style>html.dark-pages{color-scheme:dark}html.dark-pages body{background-color:#16181a;color:#eceef0}</style>
+    <script>
+      (function () {
+        try {
+          var c = localStorage.getItem("scribstack-pages:choice");
+          if (c === "dark" || (c === "device" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+            document.documentElement.classList.add("dark-pages");
+            document.querySelector('meta[name="theme-color"]').setAttribute("content", "#16181a");
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <script type="module" crossorigin src="/assets/index-iCh9kRcC.js"></script>
+    <script type="module" crossorigin src="/assets/index-DGNz-s1-.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-CV_f7Yh9.css">
   </head>
   <body>
