@@ -16,9 +16,92 @@ const CACHE = "studio-app-v3";
 // track 160): those are never the helper's to clear (track 163, ruling MK-1).
 const OWN = "studio-app-";
 
+// An update is taken whole, or not at all (track T91, ruling KP-4; drafted by a
+// build session, for the author's review). The page that names a version's
+// files was kept before the files were, so a connection lost in between left
+// the app at "Opening Bygmester Studio…" until there was one again. Now every
+// file a version needs is kept first, and its page last; until then the
+// version before it opens, with everything it had.
+const LIST = "/app-files.json";
+const PAGE = "/index.html";
+const UPDATE_WAIT_MS = 20000;
+
+// A host may answer a file it hasn't yet with a page of its own.
+const aPage = (answer) => /text\/html/.test(answer.headers.get("content-type") ?? "");
+
+async function listOf(answer) {
+  try {
+    const list = await answer.json();
+    return Array.isArray(list.needed) ? { needed: list.needed, later: list.later ?? [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Answers "taken"; "no room", when the files came but the phone couldn't keep
+// them; or throws, when one didn't come.
+// `keep` holds the helper open for what is brought after the answer.
+async function take(page, keep) {
+  const cache = await caches.open(CACHE);
+  const words = await page.clone().text();
+  const listed = await fetch(LIST, { cache: "no-store" });
+  const list = listed.ok ? await listOf(listed.clone()) : null;
+  const named = [...words.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  // A page that isn't the app's (a host's own "paused" page, a public
+  // network's sign-in) is never kept in its place (from the bug hunt).
+  if (!list || list.needed.length === 0 || named.length === 0) throw new Error("not the app's page");
+  // The page and the list are fetched one after the other: of one version.
+  if (!named.every((f) => list.needed.includes(f))) throw new Error("the page and the list are of two versions");
+  // A helper from before the list was made kept no list: what it kept stands
+  // for one, so a file used before still comes along.
+  const before = await cache.match(LIST).then(async (l) => (l && (await listOf(l))) || { needed: [], later: (await cache.keys()).map((k) => new URL(k.url).pathname).filter((f) => f.startsWith("/assets/") && !/webllm/.test(f)) });
+  let room = true;
+  const bring = async (file) => {
+    if (await cache.match(file, { ignoreVary: true })) return;
+    const got = await fetch(file);
+    if (!got.ok || aPage(got)) throw new Error(`${file}: ${got.status}`);
+    await got.clone().arrayBuffer();
+    await cache.put(file, got).catch(() => (room = false));
+  };
+  await Promise.all(list.needed.map(bring));
+  if (!room) return "no room";
+  // What is fetched when first used, and was used before, comes along; the
+  // page doesn't wait for it.
+  {
+    const stem = (f) => f.replace(/-[\w-]{8}(\.\w+)$/, "$1");
+    keep((async () => {
+      for (const old of before.later) {
+        const now = list.later.find((f) => f !== old && stem(f) === stem(old));
+        if (now && (await cache.match(old, { ignoreVary: true }))) await bring(now).catch(() => undefined);
+      }
+    })());
+  }
+  await cache.put(PAGE, page.clone());
+  await cache.put(LIST, listed);
+  // What neither this version nor the one before it uses is let go.
+  {
+    const used = new Set([...list.needed, ...list.later, ...before.needed, ...before.later]);
+    for (const kept of await cache.keys()) {
+      const file = new URL(kept.url).pathname;
+      if (file.startsWith("/assets/") && !/webllm/.test(file) && !used.has(file)) await cache.delete(kept);
+    }
+  }
+  return "taken";
+}
+
 self.addEventListener("install", (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/index.html", "/manifest.webmanifest", "/icon.svg"])));
+  event.waitUntil(
+    (async () => {
+      const page = await fetch(PAGE, { cache: "no-store" });
+      if (!page.ok) throw new Error(`the app's page: ${page.status}`);
+      const after = [];
+      await take(page, (p) => after.push(p));
+      await Promise.all(after);
+      const cache = await caches.open(CACHE);
+      await cache.addAll(["/manifest.webmanifest", "/icon.svg"]).catch(() => undefined);
+    })(),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -66,17 +149,45 @@ self.addEventListener("fetch", (event) => {
   }
   if (req.method !== "GET") return;
   // A page address opens the app; everything else is the app's own files.
-  const isPage = req.mode === "navigate";
+  if (req.mode === "navigate") {
+    event.respondWith(openApp(event));
+    return;
+  }
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
+      // Named for what it holds, a file of the app never changes under its name.
+      const own = url.pathname.startsWith("/assets/");
+      const kept = own ? await cache.match(req, { ignoreSearch: true, ignoreVary: true }) : null;
+      if (kept) return kept;
       try {
-        const fresh = await fetch(isPage ? "/index.html" : req);
-        if (fresh.ok) cache.put(isPage ? "/index.html" : req, fresh.clone());
+        const fresh = await fetch(req);
+        if (fresh.ok && !(own && aPage(fresh))) void cache.put(req, fresh.clone()).catch(() => undefined);
         return fresh;
       } catch {
-        return (await cache.match(isPage ? "/index.html" : req)) ?? Response.error();
+        return (await cache.match(req)) ?? Response.error();
       }
     })(),
   );
 });
+
+async function openApp(event) {
+  const cache = await caches.open(CACHE);
+  const kept = await cache.match(PAGE);
+  let fresh;
+  try {
+    fresh = await fetch(PAGE, { cache: "no-store" });
+  } catch {
+    return kept ?? Response.error();
+  }
+  if (!fresh.ok) return kept ?? fresh;
+  if (kept && (await kept.clone().text()) === (await fresh.clone().text())) return kept;
+  const after = [];
+  const taking = take(fresh.clone(), (p) => after.push(p));
+  // Given longer in the background than the writer is kept waiting.
+  event.waitUntil(taking.then(() => Promise.all(after)).catch(() => undefined));
+  if (!kept) return taking.then(() => fresh, () => fresh);
+  const late = new Promise((r) => setTimeout(() => r("late"), UPDATE_WAIT_MS));
+  const how = await Promise.race([taking, late]).catch(() => "cut off");
+  return how === "taken" || how === "no room" ? fresh : kept;
+}
