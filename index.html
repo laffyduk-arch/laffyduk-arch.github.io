@@ -17,7 +17,7 @@
       (function () {
         try {
           var c = localStorage.getItem("scribstack-pages:choice");
-          if (c === "dark" || (c === "device" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+          if (c === "dark" || (c !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
             document.documentElement.classList.add("dark-pages");
             document.querySelector('meta[name="theme-color"]').setAttribute("content", "#16181a");
           }
@@ -26,8 +26,8 @@
     </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <script type="module" crossorigin src="/assets/index-DDQ2pXc9.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CnPhvZuq.css">
+    <script type="module" crossorigin src="/assets/index-DBDHZKQ_.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CDpHwsdB.css">
   </head>
   <body>
     <div id="studio-root" data-engine="starting">Opening Bygmester Studio…</div>
