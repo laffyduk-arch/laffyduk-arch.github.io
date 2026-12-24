@@ -65,17 +65,12 @@ async function take(page, keep) {
   };
   await Promise.all(list.needed.map(bring));
   if (!room) return "no room";
-  // What is fetched when first used, and was used before, comes along; the
-  // page doesn't wait for it.
-  {
-    const stem = (f) => f.replace(/-[\w-]{8}(\.\w+)$/, "$1");
-    keep((async () => {
-      for (const old of before.later) {
-        const now = list.later.find((f) => f !== old && stem(f) === stem(old));
-        if (now && (await cache.match(old, { ignoreVary: true }))) await bring(now).catch(() => undefined);
-      }
-    })());
-  }
+  // What is fetched when first used comes along too (track T101, WT-6): a
+  // manuscript brought in on a phone with no signal needs its reader there.
+  // The page doesn't wait for it.
+  keep((async () => {
+    for (const file of list.later) await bring(file).catch(() => undefined);
+  })());
   await cache.put(PAGE, page.clone());
   await cache.put(LIST, listed);
   // What neither this version nor the one before it uses is let go.
