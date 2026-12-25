@@ -143,6 +143,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (req.method !== "GET") return;
+  // The tutorial's films (track T107, TV-4) are fetched as they are watched, in
+  // parts, straight from where they are, and are never kept: they would take
+  // the room the writer's work needs.
+  if (url.pathname.startsWith("/learn/")) return;
   // A page address opens the app; everything else is the app's own files.
   if (req.mode === "navigate") {
     event.respondWith(openApp(event));
